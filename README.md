@@ -177,6 +177,20 @@ apikey = 'YOUR_KEY'
 `RUNPOD_API_KEY` or a macOS Keychain password named `runpod` also work. Background
 notifications can't see shell variables, so use the file or Keychain for those.
 
+### MATS GPU node (chips)
+
+```toml
+[[cluster]]
+provider = "chips"
+host = "mats"               # ssh Host name of your home pod
+```
+
+Reads your jobs from `chips status` on the home pod, so they show and notify like Slurm
+jobs. `enter` shows the job's output (`kubectl logs`; stdout and stderr come mixed), `x`
+runs `chips stop` and `s` opens a shell inside the running job. chips shows no time limit
+and no GPU readings, and ended times are worked out from its "submitted … ago" column, so
+they're only accurate to the minute (to the hour after a day).
+
 ### Making a theme
 
 On first run gpudash copies its built-in themes to `~/.config/gpudash/themes/`. Copy one,

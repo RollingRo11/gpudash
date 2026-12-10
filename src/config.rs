@@ -33,6 +33,7 @@ pub enum Provider {
     #[default]
     Slurm,
     Runpod,
+    Chips,
 }
 
 impl Provider {
@@ -47,7 +48,7 @@ pub struct ClusterConf {
     /// left out of the file for Slurm, so existing configs save exactly as before
     #[serde(skip_serializing_if = "Provider::is_slurm")]
     pub provider: Provider,
-    /// SSH host alias, or an optional display label for Runpod.
+    /// SSH host alias (for chips: the MATS home pod), or an optional display label for Runpod.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub host: String,
     /// folder prefix hidden in the table
@@ -58,6 +59,14 @@ pub struct ClusterConf {
 impl ClusterConf {
     pub fn is_runpod(&self) -> bool {
         self.provider == Provider::Runpod
+    }
+
+    pub fn is_slurm(&self) -> bool {
+        self.provider == Provider::Slurm
+    }
+
+    pub fn is_chips(&self) -> bool {
+        self.provider == Provider::Chips
     }
 
     pub fn label(&self) -> &str {
@@ -130,8 +139,8 @@ const HEADER: &str = "\
 # flip_log_scroll    flip the wheel direction in the log view
 #
 # [[cluster]]        one block per cluster
-# provider           \"slurm\" (default) or \"runpod\"
-# host               ssh host alias; optional label for Runpod
+# provider           \"slurm\" (default), \"chips\" (MATS GPU node) or \"runpod\"
+# host               ssh host alias (for chips: the home pod); optional label for Runpod
 # prefix             (optional) folder prefix to hide in the table
 
 ";
@@ -151,8 +160,8 @@ pub fn path() -> Option<PathBuf> {
 
 fn parse(path: &std::path::Path, text: &str) -> Result<Config, String> {
     let c = toml::from_str::<Config>(text).map_err(|e| format!("{}: {}", path.display(), e.message()))?;
-    if c.clusters.iter().any(|c| c.provider == Provider::Slurm && c.host.trim().is_empty()) {
-        return Err("Slurm clusters need a host".into());
+    if c.clusters.iter().any(|c| c.provider != Provider::Runpod && c.host.trim().is_empty()) {
+        return Err("Slurm and chips clusters need a host".into());
     }
     Ok(c)
 }

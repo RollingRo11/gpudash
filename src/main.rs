@@ -2,6 +2,7 @@
 
 mod app;
 mod background;
+mod chips;
 mod config;
 mod highlight;
 mod notifier;
@@ -218,12 +219,12 @@ fn run(terminal: &mut DefaultTerminal, app: &mut App) -> std::io::Result<()> {
             match next {
                 Next::Continue => {}
                 Next::Quit => return Ok(()),
-                Next::Shell { host, workdir, running_id } => {
+                Next::Shell { host, workdir, running_id, chips } => {
                     let result = suspend(terminal, || {
                         // the folder comes from the remote host: never print its control characters raw
                         let shown: String = format!("{host}:{workdir}").chars().filter(|c| !c.is_control()).collect();
                         println!("\n  gpudash → {shown}  (exit the shell to come back)\n");
-                        remote::shell(&host, &workdir, running_id.as_deref())
+                        remote::shell(&host, &workdir, running_id.as_deref(), chips)
                     })?;
                     if let Err(e) = result {
                         app.say(format!("couldn't start ssh: {e}"), true);

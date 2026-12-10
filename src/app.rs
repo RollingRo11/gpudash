@@ -72,7 +72,7 @@ pub enum Popup {
 pub enum Next {
     Continue,
     Quit,
-    Shell { host: String, workdir: String, running_id: Option<String> },
+    Shell { host: String, workdir: String, running_id: Option<String>, chips: bool },
     PodShell(crate::runpod::SshEndpoint),
     EditConfig,
 }
@@ -297,20 +297,20 @@ impl App {
             }
             c.loading = true;
             c.loading_since = Instant::now();
-            let fairshare = !c.source.is_runpod() && c.fairshare_asked.is_none_or(|t| t.elapsed() >= FAIRSHARE_REFRESH);
+            let fairshare = c.source.is_slurm() && c.fairshare_asked.is_none_or(|t| t.elapsed() >= FAIRSHARE_REFRESH);
             if fairshare {
                 c.fairshare_asked = Some(Instant::now());
             }
             let (tx, source, uid) = (self.tx.clone(), c.source.clone(), c.uid);
             // Job states first, then GPU readings. A successful Slurm Jobs message is always followed
-            // by a Gpus message, and the cluster stays loading until it arrives; Runpod sends only Jobs.
+            // by a Gpus message, and the cluster stays loading until it arrives; Runpod and chips send only Jobs.
             // Fairshare comes last, so the slow sshare never holds up jobs or GPUs.
             thread::spawn(move || {
                 let jobs = guarded(|| remote::fetch(&source));
                 let running: Option<Vec<String>> = jobs.as_ref().ok()
                     .map(|s| s.jobs.iter().filter(|j| j.running()).map(|j| j.id.clone()).collect());
                 let _ = tx.send(Msg::Jobs(uid, jobs));
-                if !source.is_runpod() && let Some(ids) = running {
+                if source.is_slurm() && let Some(ids) = running {
                     let _ = tx.send(Msg::Gpus(uid, guarded(|| remote::fetch_gpus(&source.host, &ids))));
                     if fairshare {
                         let _ = tx.send(Msg::Fairshare(uid, guarded(|| remote::fetch_fairshare(&source.host))));
@@ -429,7 +429,7 @@ impl App {
                 j.gpus = old.gpus.clone();
             }
         }
-        if c.source.is_runpod() { c.loading = false; }
+        if !c.source.is_slurm() { c.loading = false; }
         // forget the temperature history of jobs that dropped off the list, so it doesn't grow forever
         self.temp_history.retain(|(ci, id), _| *ci != i || snap.jobs.iter().any(|j| &j.id == id));
         c.jobs = Some(snap.jobs);
@@ -599,6 +599,7 @@ impl App {
         v.fetched_running = job.is_some_and(|j| j.running());
         let workdir = job.map_or(String::new(), |j| j.workdir.clone());
         let (tx, host, id, name, stderr) = (self.tx.clone(), c.host().to_string(), v.id.clone(), v.name.clone(), v.stderr);
+        let chips = c.source.is_chips();
         let known = v.log.as_ref().filter(|_| skip_unchanged && v.fetched_running)
             .map(|log| (log.path.clone(), log.stamp.clone()));
         thread::spawn(move || {
@@ -606,7 +607,9 @@ impl App {
                 id: &id, name: &name, workdir: &workdir, pattern: &pattern, stderr,
                 known: known.as_ref().map(|(path, stamp)| (path.as_str(), stamp.as_str())),
             };
-            let r = guarded(|| remote::fetch_log(&host, &log_request));
+            let r = if chips {
+                guarded(|| crate::chips::fetch_log(&host, &id))
+            } else { guarded(|| remote::fetch_log(&host, &log_request)) };
             let _ = tx.send(Msg::Log(request, r));
         });
     }
@@ -675,10 +678,10 @@ impl App {
     }
 
     pub fn cancel(&mut self, ci: usize, id: String) {
-        let (tx, host) = (self.tx.clone(), self.clusters[ci].host().to_string());
+        let (tx, host, chips) = (self.tx.clone(), self.clusters[ci].host().to_string(), self.clusters[ci].source.is_chips());
         self.say(format!("cancelling {id}…"), false);
         thread::spawn(move || {
-            let r = guarded(|| remote::cancel(&host, &id));
+            let r = if chips { guarded(|| crate::chips::cancel(&host, &id)) } else { guarded(|| remote::cancel(&host, &id)) };
             let _ = tx.send(Msg::Cancelled(id, r));
         });
     }
@@ -718,6 +721,7 @@ impl App {
                 host: c.host().to_string(),
                 workdir: j.workdir.clone(),
                 running_id: j.running().then(|| j.id.clone()),
+                chips: c.source.is_chips(),
             },
             None => Next::Continue,
         }

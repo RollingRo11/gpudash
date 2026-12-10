@@ -74,6 +74,7 @@ pub fn fetch(source: &crate::config::ClusterConf) -> Result<Snapshot, String> {
     match source.provider {
         crate::config::Provider::Slurm => fetch_jobs(&source.host),
         crate::config::Provider::Runpod => crate::runpod::fetch(),
+        crate::config::Provider::Chips => crate::chips::fetch(&source.host),
     }
 }
 
@@ -165,7 +166,7 @@ fn wait_limit(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
 /// Run a bash script on the login node and return its stdout.
 /// The command itself starts or reuses the shared connection (ControlMaster=auto), so a
 /// socket collision can't leave a stray `ssh -N` running forever.
-fn run(host: &str, script: &str) -> Result<String, String> {
+pub(crate) fn run(host: &str, script: &str) -> Result<String, String> {
     let mut child = Command::new("ssh")
         .args([
             "-o", "BatchMode=yes",
@@ -401,7 +402,7 @@ pub fn fetch_log(host: &str, request: &LogRequest<'_>) -> Result<Option<Log>, St
     parse_log(&run(host, &request.script())?)
 }
 
-fn parse_log(out: &str) -> Result<Option<Log>, String> {
+pub(crate) fn parse_log(out: &str) -> Result<Option<Log>, String> {
     let mut stamp = String::new();
     let mut path = String::new();
     let mut lines = out.lines();
@@ -449,9 +450,10 @@ pub fn disconnect(host: &str) {
 }
 
 /// Interactive shell: inside the job's allocation if it's running, else in its folder on the login node.
-pub fn shell(host: &str, workdir: &str, running_id: Option<&str>) -> std::io::Result<()> {
+pub fn shell(host: &str, workdir: &str, running_id: Option<&str>, chips: bool) -> std::io::Result<()> {
     let cd = format!("cd {} 2>/dev/null", sh_quote(workdir));
     let remote = match running_id {
+        _ if chips => crate::chips::shell_command(running_id),
         Some(id) => format!("{cd}; exec srun --jobid={} --overlap --pty bash -l", sh_quote(id)),
         None => format!("{cd}; exec bash -l"),
     };

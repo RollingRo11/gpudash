@@ -243,6 +243,7 @@ fn draw_cluster(f: &mut Frame, area: Rect, app: &App, ci: usize, c: &Cluster, jo
     if jobs.is_empty() {
         let msg = match (&c.jobs, c.loading) {
             (None, true) if c.source.is_runpod() => " waiting for Runpod…",
+            (None, true) if c.source.is_chips() => " waiting for chips…",
             (None, true) => " waiting for Slurm…",
             (None, false) => "",
             (Some(_), _) if !app.filter.is_empty() => " nothing matches the filter",
